@@ -7,12 +7,16 @@
 | 구분 | 주소 | 비고 |
 |---|---|---|
 | **운영 게이트웨이** | `https://api.sj-lab.co.kr` | 클러스터 NodePort 30089 인그레스 경유 |
-| **연결 확인 테스트 URL** | `https://api.sj-lab.co.kr/map/check` | 게이트웨이 및 백엔드 헬스체크 정상 메시지 반환 (`HTTP 200`) |
+| **게이트웨이 접속 확인 URL** | `https://api.sj-lab.co.kr/check` | **게이트웨이 자신**이 직접 답하는 확인용 (`HTTP 200`, JSON) |
+| **백엔드 라우팅 확인 URL** | `https://api.sj-lab.co.kr/map/check` | 게이트웨이 + 백엔드(mapservice-rest)까지 연결 확인 |
 | **로컬 개발 게이트웨이** | `http://localhost:8100` | 로컬 스택 단일 진입점 |
-| **로컬 테스트 URL** | `http://localhost:8100/map/check` | 로컬 라우팅 확인용 |
+| **로컬 테스트 URL** | `http://localhost:8100/check` · `http://localhost:8100/map/check` | 각각 게이트웨이 단독 / 라우팅 확인용 |
 
 > ⚠️ **게이트웨이 루트(`/`) 접속 시 주의**:
-> 게이트웨이 기본 루트(`https://api.sj-lab.co.kr/`)는 라우팅 룰이 정의되어 있지 않아 404가 발생합니다. 게이트웨이의 정상 작동 및 백엔드 라우팅 연결 여부는 **[https://api.sj-lab.co.kr/map/check](https://api.sj-lab.co.kr/map/check)** 로 접속하여 확인하십시오.
+> 게이트웨이 기본 루트(`https://api.sj-lab.co.kr/`)는 라우팅 룰이 정의되어 있지 않아 404가 발생합니다.
+> 게이트웨이가 살아 있는지는 **[https://api.sj-lab.co.kr/check](https://api.sj-lab.co.kr/check)**,
+> 백엔드까지 연결되는지는 **[https://api.sj-lab.co.kr/map/check](https://api.sj-lab.co.kr/map/check)** 로 확인하십시오.
+> 두 주소를 나눠 둔 이유는, `/map/check` 하나만 있으면 응답이 없을 때 **게이트웨이가 죽은 것인지 백엔드가 죽은 것인지 구분되지 않기** 때문입니다.
 
 ---
 
@@ -101,7 +105,7 @@ spring:
 ```
 
 ### 4.2 중앙 집중식 글로벌 CORS 제어 및 중복 방지
-프론트엔드(`localhost:4000`, `sj-lab.co.kr`, `www.sj-lab.co.kr`)의 교차 출처 리소스 요청을 게이트웨이 계층에서 안전하게 처리합니다.
+프론트엔드(`localhost:3000`, `localhost:4000`, `sj-lab.co.kr`, `www.sj-lab.co.kr`)의 교차 출처 리소스 요청을 게이트웨이 계층에서 안전하게 처리합니다.
 - 파일 다운로드 지원을 위해 `Content-Disposition` 헤더를 `exposed-headers`에 명시.
 - **공개 API(`/open-api/**`)만 오리진을 개방**합니다(2026-09-30). 남의 웹사이트에서도 부를 수 있어야 하기 때문이며,
   `allowedOrigins: "*"` + `allowCredentials: false` + `GET`·`OPTIONS` 만 허용하고 요청 헤더는 `Content-Type`·`X-API-Key`로 한정합니다.
@@ -110,7 +114,25 @@ spring:
   맵을 순서대로 훑어 처음 맞는 패턴을 쓰기 때문에, 뒤에 두면 `'[/**]'`가 먼저 잡혀 외부 오리진이 다시 403이 됩니다.
 - 백엔드 서비스와 게이트웨이 간 중복 발생할 수 있는 CORS 헤더를 `default-filters`의 `DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST`로 정리하여 브라우저의 다중 헤더 거부 오류를 방지.
 
-### 4.3 Spring WebFlux 기반의 논블로킹(Non-blocking) 파이프라인
+### 4.3 게이트웨이 자체 접속 확인 엔드포인트 (`GET /check`)
+게이트웨이가 **라우팅을 거치지 않고 직접** 응답하는 유일한 엔드포인트입니다(`GatewayCheckController`).
+허브(`sj-lab-hub`) 첫 화면이 이 응답을 읽어 "API 게이트웨이가 살아 있다"를 표시합니다.
+
+```json
+{
+  "service": "apigateway-service",
+  "status": "UP",
+  "message": "[SJ-LAB] API 게이트웨이에 정상적으로 연결되었습니다.",
+  "checkedAt": "2026-12-03T12:34:56"
+}
+```
+
+- **키 이름은 화면이 그대로 읽으므로 바꾸지 마십시오.** `service`는 `spring.application.name`(Eureka 등록명)에서 읽고, `checkedAt`은 ISO-8601 로컬 시각(초 단위)입니다.
+- **라우팅보다 먼저 잡히는 근거**: Spring Cloud Gateway의 `RoutePredicateHandlerMapping`은 order가 `1`(`spring.cloud.gateway.handler-mapping.order` 기본값)이고 WebFlux의 `RequestMappingHandlerMapping`은 order가 `0`이므로 컨트롤러가 우선합니다. 추가로 `/check`를 받는 라우트 자체가 없어 `lb://`로 넘어갈 일도 없습니다.
+- **CORS 주의**: `globalcors` 설정은 라우팅 핸들러(및 웹소켓용 `SimpleUrlHandlerMapping`)에만 적용되고 `@RestController` 응답에는 붙지 않습니다. 그래서 `ControllerCorsConfig`가 `globalcors`의 `[/**]` 설정을 **그대로 읽어** 컨트롤러에도 입혀 줍니다 — 오리진 목록을 자바 코드에 복사하지 마십시오. 허용 오리진을 바꿀 곳은 `application.yml` 한 곳뿐입니다.
+- 허브 dev server(`http://localhost:3000`)에서 이 API를 호출하므로 `[/**]` 블록의 `allowedOrigins`에 해당 주소가 포함되어 있습니다.
+
+### 4.4 Spring WebFlux 기반의 논블로킹(Non-blocking) 파이프라인
 Netty 기반의 이벤트 루프 모델을 사용하여 스레드 블로킹 없이 대규모 동시 연결을 최소한의 시스템 리소스로 처리합니다.
 
 ---
@@ -128,7 +150,15 @@ mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=local
 
 > **주의**: 로컬 환경 구동 시 반드시 `-Dspring-boot.run.profiles=local`을 지정해야 `localhost:8761`의 Eureka 서버와 정상 통신합니다.
 
+> **빌드 시 JDK 주의**: 이 프로젝트는 Java 17 기준이며 Lombok(1.18.x)을 씁니다. JDK 25 등 상위 버전이 기본으로 잡혀 있으면 Lombok 애노테이션 처리가 동작하지 않아 `cannot find symbol: variable log` 류의 컴파일 오류가 납니다. 그때는 `JAVA_HOME`을 JDK 17로 지정해 빌드하십시오.
+
+> **실행 중 재빌드 주의**: 게이트웨이를 `java -jar target\sj-lab-apigateway.jar`로 띄워 둔 채 `package`를 돌리면, 실행 중인 JVM이 해당 jar를 잡고 있어 `spring-boot:repackage`가 `Unable to rename ... to ....jar.original`로 실패합니다. 이때 **`target`의 jar는 의존성이 빠진 상태로 덮어써져 재기동이 불가능**해지므로, 재빌드 전에 실행 중인 프로세스를 먼저 종료하십시오.
+
 ### 라우팅 및 CORS 동작 검증
 ```powershell
+# 게이트웨이 자체 확인 (라우팅을 타지 않음)
+Invoke-WebRequest -Uri "http://localhost:8100/check" -Headers @{Origin="http://localhost:3000"}
+
+# 백엔드까지의 라우팅 확인
 Invoke-WebRequest -Uri "http://localhost:8100/map/admin-area/sido" -Headers @{Origin="http://localhost:4000"}
 ```
