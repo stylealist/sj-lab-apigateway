@@ -67,6 +67,14 @@ spring:
           filters:
             - name: CustomFilter
             - PreserveHostHeader
+        # 관리자 페이지 조회 API(sj-lab-admin). 2026-12-17 신설.
+        - id: sj-lab-admin
+          uri: lb://SJ-LAB-ADMIN
+          predicates:
+            - Path=/admin/**
+          filters:
+            - name: CustomFilter
+            - PreserveHostHeader
       globalcors:
         add-to-simple-url-handler-mapping: true   # OPTIONS 처리 보장
         corsConfigurations:
