@@ -79,6 +79,13 @@ spring:
   cloud:
     gateway:
       routes:
+        - id: block-internal        # 서비스끼리만 부르는 주소는 밖에서 404
+          uri: no://op
+          order: -1
+          predicates:
+            - Path=/*/internal/**
+          filters:
+            - SetStatus=404
         - id: mapservice-rest
           uri: lb://MAPSERVICE-REST
           predicates:
@@ -108,6 +115,8 @@ spring:
           predicates:
             - Path=/fast-api-ai/**
 ```
+
+**서비스 내부 주소 막기(2026-12-23)**: 각 서비스의 `/<context>/internal/**` 는 관리자 서버가 Eureka 로 서버를 직접 찾아 부르는 주소입니다(외부 연동 호출 기록). 게이트웨이는 맨 앞 라우트(`order: -1`)에서 이 경로를 404 로 답하고, 모든 요청에 `X-Sj-Lab-Gateway` 헤더를 붙입니다. 서비스는 그 헤더가 보이면 다시 404 로 답해, `/estate/./internal/...` 처럼 경로 규칙을 비껴간 주소도 막습니다. `X-Forwarded-*` 는 서비스가 `forward-headers-strategy: framework` 로 지워 버려 표식으로 쓸 수 없습니다.
 
 ### 4.2 중앙 집중식 글로벌 CORS 제어 및 중복 방지
 프론트엔드(`localhost:3000`, `localhost:4000`, `sj-lab.co.kr`, `www.sj-lab.co.kr`)의 교차 출처 리소스 요청을 게이트웨이 계층에서 안전하게 처리합니다.

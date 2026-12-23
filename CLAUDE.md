@@ -53,3 +53,9 @@ docker run -p 8100:8100 -e SPRING_PROFILES_ACTIVE=prod sj-lab-apigateway
 ## 통합 허브
 
 저장소를 넘나드는 작업(DB → 백엔드 → 디스커버리 → 게이트웨이 → 프론트엔드)의 총괄 기준 저장소는 `C:\developer\workspace\sj-lab`입니다. 시스템 전체 구조·API 계약은 그 저장소의 `docs/system-architecture.md`, 로컬 포트·기동 순서·CORS는 `docs/dev-environment.md`에 있고, MCP(GitHub/DB)와 로컬 비밀값도 그 저장소에서만 관리합니다.
+
+## 서비스 내부 주소 막기(2026-12-23)
+
+- 맨 앞 라우트 `block-internal`(`order: -1`, `uri: no://op`, `SetStatus=404`)이 `/*/internal/**` 를 막는다. 관리자 서버가 Eureka 로 각 서버를 직접 부르는 주소라 게이트웨이를 거칠 일이 없다. **새 라우트를 더해도 이 라우트보다 앞(order 가 더 작게)에 두지 말 것.**
+- `default-filters` 의 `AddRequestHeader=X-Sj-Lab-Gateway, 1` 은 게이트웨이를 거친 요청이라는 표식이다. 서비스의 `/internal/**` 컨트롤러가 이 헤더를 보면 404 로 답해 `/estate/./internal/...` 처럼 경로 규칙을 비껴간 주소도 막는다. **지우지 말 것.**
+- 확인(별도 포트 8101): `/estate|auth|map/internal/integrations` → 404(본문 없음), `/auth/./internal/...` · `/auth/%2e/internal/...` → 400, `/auth/internal;a=1/...` · `/AUTH/internal/...` → 404, `/check` · `/estate/status` · `/auth/login.html` → 200.
